@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": ["**"]
+  },
+  "hooks": {},
+  "project": {
+    "name": "spawn",
+    "description": "AI 驱动的按需代码生成助手，把自然语言需求锻造成可运行的程序",
+    "version": "0.1.0"
+  }
+}
