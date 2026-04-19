@@ -135,6 +135,95 @@ logger.error("test_failed", test="test_basic", error="AssertionError")
 - 生产依赖与开发依赖分离
 - 禁止在代码中硬编码依赖版本范围外的版本
 
+### 配置文件格式
+
+**所有配置文件必须使用正确的格式**：
+- `pyproject.toml` 必须符合标准 TOML 格式（不能用 JSON）
+- `config.yaml` 必须符合标准 YAML 格式
+- 提交前验证工具能正常解析配置文件
+
+```bash
+# 验证 pyproject.toml
+poetry check
+
+# 验证 config.yaml
+python -c "import yaml; yaml.safe_load(open('config.yaml'))"
+```
+
+## 多模块开发策略（Phase 1+ 必修）
+
+为保证模块增多后仍能快速定位问题，遵循以下策略：
+
+### 1. 接口契约优先
+
+- 每个模块定义 `Protocol` 或抽象基类，声明所需接口
+- 接口设计优先于实现，接口稳定后实现可替换
+- 禁止模块间隐式依赖，所有依赖显式注入（构造函数传参）
+
+```python
+class PortManager(Protocol):
+    """端口管理器接口"""
+    def allocate(self) -> int: ...
+    def release(self, port: int) -> None: ...
+
+class ProcessManager:
+    def __init__(self, port_manager: PortManager):  # 显式注入
+        self._port_manager = port_manager
+```
+
+### 2. 独立测试 + Mock 边界
+
+每模块独立测试，Mock 所有外部依赖：
+
+```
+tests/
+├── unit/
+│   ├── test_port_manager.py      # 端口管理，Mock Registry
+│   ├── test_process_manager.py   # 进程管理，Mock PortManager
+│   └── test_registry.py          # 注册表，Mock 其他所有
+└── integration/
+    └── test_port_process_flow.py # 模块协作测试
+```
+
+```python
+def test_port_manager_allocate(mocha):
+    mock_registry = mocha.mock(Registry)  # 不需要真实实现
+    pm = PortManager(registry=mock_registry)
+    port = pm.allocate()
+    assert 50000 <= port <= 60000
+```
+
+### 3. 增量集成，每步验证
+
+不要等所有模块完成再集成：
+
+```
+Phase 1.1: PortManager 单独完成 + 测试
+Phase 1.2: ProcessManager 单独完成 + 测试
+Phase 1.3: 两者集成测试（端口分配给进程）
+Phase 1.4: Registry 接入，三者集成
+...
+```
+
+每完成一个模块，必须有：
+- 单元测试覆盖
+- 与已验证模块的集成测试
+
+### 4. 追踪机制
+
+所有关键路径记录 tracing ID，贯穿调用链：
+
+```python
+logger.info("port_allocated", trace_id=trace_id, port=port)
+logger.info("process_started", trace_id=trace_id, pid=pid)
+```
+
+### 5. 回归感知
+
+- CI 中 `pytest tests/unit/` 必须通过才能合并
+- 模块新增后，同步新增 `tests/unit/test_<module>.py`
+- 禁止绕过单元测试直接做集成测试
+
 ## 重构准则
 
 重构前必须：
